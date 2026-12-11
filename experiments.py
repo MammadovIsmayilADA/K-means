@@ -1,17 +1,7 @@
-"""
-Full experiments for the report, logged to MLflow.
-
-Experiment 1 (main comparison): every dataset x every method x N seeds.
-  Methods: Lloyd (random init), Lloyd (k-means++), soft K-means at a fixed
-  temperature + Lloyd finish, annealing. Lloyd (random), soft and annealing
-  all get the SAME random starting centers for a given seed.
-Experiment 2 (annealing schedule): cooling rate alpha x starting temperature T0.
-
-Run:   python experiments.py            (about 10-15 minutes on 2 cores)
-View:  mlflow ui --backend-store-uri sqlite:///mlflow.db   then open http://127.0.0.1:5000
-Results are also saved as CSV files in results/.
-"""
-
+import os
+os.environ["OMP_NUM_THREADS"] = "1"
+os.environ["MKL_NUM_THREADS"] = "1"
+#optimization libraries on Windows with sklearn to make experiments faster
 import time
 from multiprocessing import Pool
 from pathlib import Path
@@ -27,20 +17,20 @@ from datasets import load_benchmark
 from kmeans import (annealed_kmeans, critical_temperature, init_kmeanspp,
                     init_random, lloyd_kmeans, soft_kmeans)
 
-N_SEEDS = 15
+N_SEEDS = 5
 OUT = Path("results"); OUT.mkdir(exist_ok=True)
 
 
-# ---------- data ----------
-
-def blobs_with_outliers(seed=7):
-    """8 clusters plus 5% uniform noise points spread over a wider box."""
+def blobs_with_outliers(seed=7, scale=True):
+    """8 clusters plus 5% uniform noise points spread over a wider box.
+    scale=False returns the raw coordinates (used in eda.ipynb)."""
     X, y = make_blobs(n_samples=1900, centers=8, cluster_std=0.8, center_box=(-10, 10), random_state=seed)
     rng = np.random.default_rng(seed)
     noise = rng.uniform(-15, 15, size=(100, 2))
     X = np.vstack([X, noise])
     y = np.concatenate([y, np.full(100, -1)])          # -1 = outlier (ignored in ARI)
-    X = (X - X.mean(axis=0)) / X.std()
+    if scale:
+        X = (X - X.mean(axis=0)) / X.std()
     return X, y, 8
 
 
@@ -55,7 +45,8 @@ def get_dataset(name):
     return X, y, len(np.unique(y))
 
 
-DATASETS = ["s1", "s2", "s3", "s4", "a1", "a2", "a3", "unbalance", "iris", "wine", "blobs_outliers"]
+# a3 is left out: one annealing run on it takes about 40 s
+DATASETS = ["s1", "s2", "s3", "s4", "a1", "a2", "unbalance", "iris", "wine", "blobs_outliers"]
 METHODS = ["Lloyd (random)", "Lloyd (k-means++)", "Soft K-means (fixed T)", "Annealing"]
 
 
@@ -64,10 +55,12 @@ def ari(y, labels):
     return adjusted_rand_score(y[keep], labels[keep])
 
 
-# ---------- experiment 1 ----------
 
+
+
+
+#first experiment: compare the four methods on all datasets, with multiple seeds
 def run_one(args):
-    """All four methods on one dataset with one seed."""
     name, seed = args
     X, y, k = get_dataset(name)
     T_c = critical_temperature(X)
@@ -75,19 +68,19 @@ def run_one(args):
     C_rand = init_random(X, k, rng)
     C_pp = init_kmeanspp(X, k, rng)
 
-    def soft_then_lloyd():
+    def soft_then_lloyd():  #run soft k-means at a fixed temperature, then finish with Lloyd
         s = soft_kmeans(X, C_rand, T=0.01 * T_c)
         f = lloyd_kmeans(X, s["centers"])
         return {"labels": f["labels"], "distortion": f["distortion"], "n_iter": s["n_iter"] + f["n_iter"]}
 
-    runs = {
+    runs = { #the four methods to compare
         "Lloyd (random)": lambda: lloyd_kmeans(X, C_rand),
         "Lloyd (k-means++)": lambda: lloyd_kmeans(X, C_pp),
         "Soft K-means (fixed T)": soft_then_lloyd,
         "Annealing": lambda: annealed_kmeans(X, C_rand, rng=np.random.default_rng(seed)),
     }
     rows = []
-    for m, f in runs.items():
+    for m, f in runs.items(): #run each method and record the results
         t = time.perf_counter()
         r = f()
         rows.append({"dataset": name, "method": m, "seed": seed, "distortion": r["distortion"],
@@ -96,25 +89,37 @@ def run_one(args):
 
 
 def experiment_1():
-    jobs = [(d, s) for d in DATASETS for s in range(N_SEEDS)]
-    with Pool(2) as pool:
-        rows = [r for chunk in pool.imap_unordered(run_one, jobs) for r in chunk]
+    jobs = [(d, s) for d in DATASETS for s in range(N_SEEDS)] #all combinations of datasets and seeds
+    rows = []
+    with Pool() as pool:                                  # Pool() = use all CPU cores
+        for i, chunk in enumerate(pool.imap_unordered(run_one, jobs), 1):
+            rows.extend(chunk)
+            print(f"  experiment 1: {i}/{len(jobs)} done ({chunk[0]['dataset']}, seed {chunk[0]['seed']})", flush=True)
     df = pd.DataFrame(rows)
-    best = df.groupby("dataset")["distortion"].transform("min")
+    best = df.groupby("dataset")["distortion"].transform("min") # compute the best distortion for each dataset
     df["rel_to_best"] = df["distortion"] / best
-    df["hit_best"] = np.isclose(df["distortion"], best, rtol=1e-6)
+    df["hit_best"] = np.isclose(df["distortion"], best, rtol=1e-4)  # "found the best" = within 0.01%
     df.to_csv(OUT / "exp1_runs.csv", index=False)
 
-    summary = (df.groupby(["dataset", "method"])
+    summary = (df.groupby(["dataset", "method"]) #aggregate the results for each dataset and method
                  .agg(mean_rel=("rel_to_best", "mean"), worst_rel=("rel_to_best", "max"),
                       hit_best=("hit_best", "mean"), mean_ari=("ari", "mean"),
                       mean_iter=("n_iter", "mean"), mean_sec=("seconds", "mean"))
                  .reset_index())
     summary.to_csv(OUT / "exp1_summary.csv", index=False)
 
-    mlflow.set_experiment("exp1_method_comparison")
+    # Table 1 for the report: "mean distortion / best (share of runs that found the best)" for each method
+    table1 = summary.pivot(index="dataset", columns="method", values="mean_rel").loc[DATASETS, METHODS]
+    hits = summary.pivot(index="dataset", columns="method", values="hit_best").loc[DATASETS, METHODS]
+    aris = summary.pivot(index="dataset", columns="method", values="mean_ari").loc[DATASETS, METHODS]
+    for m in METHODS:
+        table1[m] = [f"{r:.2f} ({h * 100:.0f}%)" for r, h in zip(table1[m], hits[m])]
+    table1["ARI: k-means++ / Ann."] = [f"{a:.2f} / {b:.2f}" for a, b in zip(aris["Lloyd (k-means++)"], aris["Annealing"])]
+    table1.to_csv(OUT / "table1.csv")
+
+    mlflow.set_experiment("exp1_method_comparison") #log the results to MLflow for tracking and visualization
     for (d, m), g in df.groupby(["dataset", "method"]):
-        with mlflow.start_run(run_name=f"{d} | {m}"):
+        with mlflow.start_run(run_name=f"{d} | {m}"):# log the parameters and metrics for each dataset-method combination
             mlflow.log_params({"dataset": d, "method": m, "n_seeds": N_SEEDS, "n": len(get_dataset(d)[0])})
             mlflow.log_metrics({"mean_distortion": g["distortion"].mean(),
                                 "mean_rel_to_best": g["rel_to_best"].mean(),
@@ -128,12 +133,17 @@ def experiment_1():
     return df, summary
 
 
-# ---------- experiment 2 ----------
 
+
+
+
+
+
+#second experiment: annealing schedule, on a subset of datasets
 SCHED_SETS = ["s3", "unbalance"]
-ALPHAS = [0.7, 0.8, 0.9, 0.95]
-T0_FACTORS = [1.25, 0.05]          # start above T_c (init forgotten) vs. below it (init still matters)
-SCHED_SEEDS = 8
+ALPHAS = [0.7, 0.9]
+T0_FACTORS = [1.25, 0.05]    # start above T_c (init forgotten) vs. below it (init still matters)
+SCHED_SEEDS = 3
 
 
 def run_schedule(args):
@@ -150,11 +160,23 @@ def run_schedule(args):
 
 def experiment_2(best_by_dataset):
     jobs = [(d, a, t, s) for d in SCHED_SETS for a in ALPHAS for t in T0_FACTORS for s in range(SCHED_SEEDS)]
-    with Pool(2) as pool:
-        df = pd.DataFrame(pool.map(run_schedule, jobs))
+    results = []
+    with Pool() as pool:
+        for i, r in enumerate(pool.imap_unordered(run_schedule, jobs), 1):
+            results.append(r)
+            print(f"  experiment 2: {i}/{len(jobs)} done", flush=True)
+    df = pd.DataFrame(results)
     df["rel_to_best"] = df["distortion"] / df["dataset"].map(best_by_dataset)
-    df["hit_best"] = np.isclose(df["rel_to_best"], 1.0, rtol=1e-6)
+    df["hit_best"] = np.isclose(df["rel_to_best"], 1.0, rtol=1e-4)  # within 0.01%, same as experiment 1
     df.to_csv(OUT / "exp2_runs.csv", index=False)
+
+    # Table 2 for the report: mean result and time for each schedule setting
+    table2 = (df.groupby(["dataset", "T0_over_Tc", "alpha"])
+                .agg(distortion_over_best=("rel_to_best", "mean"), seconds_per_run=("seconds", "mean"))
+                .round(2)
+                .sort_index(ascending=[True, False, True])
+                .reset_index())
+    table2.to_csv(OUT / "table2.csv", index=False)
 
     mlflow.set_experiment("exp2_annealing_schedule")
     for (d, a, t), g in df.groupby(["dataset", "alpha", "T0_over_Tc"]):
@@ -179,6 +201,9 @@ if __name__ == "__main__":
 
     best = df1.groupby("dataset")["distortion"].min()
     df2 = experiment_2(best)
-    print(f"\nExperiment 2 done, total {time.perf_counter() - t:.0f}s")
+    print(f"\nExperiment 2 done, total {time.perf_counter() - t:.0f}s") # as we counted using this timer, experiment 1 and 2 both takes nearly 20 minutes
     print(df2.groupby(["dataset", "T0_over_Tc", "alpha"])[["rel_to_best", "hit_best", "ari", "n_iter", "seconds"]]
              .mean().round(3).to_string())
+
+
+

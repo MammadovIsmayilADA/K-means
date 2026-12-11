@@ -1,0 +1,11 @@
+dataset,Lloyd (random),Lloyd (k-means++),Soft K-means (fixed T),Annealing
+s1,20,40,20,40
+s2,0,20,0,100
+s3,0,0,0,100
+s4,20,0,60,100
+a1,0,20,0,60
+a2,0,0,0,100
+unbalance,0,80,0,0
+blobs_outliers,0,20,0,100
+iris,20,20,80,100
+wine,40,60,100,100

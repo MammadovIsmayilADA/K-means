@@ -1,0 +1,9 @@
+dataset,T0_over_Tc,alpha,distortion_over_best,seconds_per_run
+s3,1.25,0.7,1.0,23.86
+s3,1.25,0.9,1.0,46.78
+s3,0.05,0.7,1.11,7.48
+s3,0.05,0.9,1.11,14.41
+unbalance,1.25,0.7,8.75,6.12
+unbalance,1.25,0.9,8.76,12.94
+unbalance,0.05,0.7,8.75,3.98
+unbalance,0.05,0.9,8.75,7.46
