@@ -188,11 +188,6 @@ if __name__ == "__main__":
     r = annealed_kmeans(X, init_random(X, k, np.random.default_rng(0)))
     print(f"annealing demo: distortion: {r['distortion']:.1f} \n  after:  {r['n_temperatures']} temperatures")
 
-""" if you see warnings as:
-
-D:\forAnaconda\ Lib\site-packages\sklearn\cluster\_kmeans.py:1428: UserWarning: KMeans is known to have a memory leak on Windows with MKL, when there are less chunks than available threads. You can avoid it by setting the environment variable OMP_NUM_THREADS=1.
-  warnings.warn(
-  
-
-dont worry, it is a known issue with math libraries on Windows with sklearn and does not affect the results
-"""
+# If you see a warning like
+#   ...sklearn/cluster/_kmeans.py:1428: UserWarning: KMeans is known to have a memory leak on Windows with MKL ...
+# don't worry: it's a known issue with math libraries on Windows with sklearn and does not affect results

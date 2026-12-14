@@ -1,3 +1,4 @@
+<<<<<<< HEAD:all we need/datasets.py
 """
 Loader for the clustering benchmark sets by Franti & Sieranoja (2018).
 
@@ -13,6 +14,28 @@ from pathlib import Path
 import numpy as np
 
 DATA_DIR = Path(__file__).parent / "data"
+=======
+from pathlib import Path
+from urllib.request import urlretrieve
+import numpy as np
+
+DATA_DIR = Path(__file__).parent / "data"
+MIRROR = "https://raw.githubusercontent.com/gagolews/clustering-data-v1/master/sipu"
+
+
+def _get_file(fname):
+    path = DATA_DIR / fname
+    if not path.exists():
+        DATA_DIR.mkdir(exist_ok=True)
+        print(f"downloading {fname} ...")
+        try:
+            urlretrieve(f"{MIRROR}/{fname}", path)
+        except Exception as e:
+            path.unlink(missing_ok=True)
+            raise FileNotFoundError(f"{path} is missing and could not be downloaded ({e}). "
+                                    f"Put the file there by hand from {MIRROR}") from e
+    return path
+>>>>>>> e666fe10af46664a506de30799f744da92f4b25c:ml try for final/datasets.py
 
 # name -> what it's good for in our project
 BENCHMARKS = {
@@ -28,6 +51,7 @@ BENCHMARKS = {
 
 
 def load_benchmark(name, scale=True):
+<<<<<<< HEAD:all we need/datasets.py
     """Return (X, y) for one benchmark set.
 
     scale=True divides X by its overall standard deviation. The raw coordinates
@@ -36,6 +60,10 @@ def load_benchmark(name, scale=True):
     """
     X = np.loadtxt(DATA_DIR / f"{name}.data.gz", ndmin=2)
     y = np.loadtxt(DATA_DIR / f"{name}.labels0.gz", dtype=int)
+=======
+    X = np.loadtxt(_get_file(f"{name}.data.gz"), ndmin=2)
+    y = np.loadtxt(_get_file(f"{name}.labels0.gz"), dtype=int)
+>>>>>>> e666fe10af46664a506de30799f744da92f4b25c:ml try for final/datasets.py
     if scale:
         X = (X - X.mean(axis=0)) / X.std()
     return X, y - y.min()
