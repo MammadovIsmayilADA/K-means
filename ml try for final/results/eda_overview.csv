@@ -1,0 +1,12 @@
+dataset,rows,features,feature types,clusters / classes,missing values,duplicate rows
+s1,5000,2,float64,15,0,0
+s2,5000,2,float64,15,0,0
+s3,5000,2,float64,15,0,0
+s4,5000,2,float64,15,0,0
+a1,3000,2,float64,20,0,0
+a2,5250,2,float64,35,0,0
+a3,7500,2,float64,50,0,0
+unbalance,6500,2,float64,8,0,0
+blobs_outliers,2000,2,float64,8,0,0
+iris,150,4,float64,3,0,1
+wine,178,13,float64,3,0,0

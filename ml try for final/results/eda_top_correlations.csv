@@ -1,0 +1,11 @@
+,,,0
+iris,petal length (cm),petal width (cm),0.96
+iris,sepal length (cm),petal length (cm),0.87
+iris,sepal length (cm),petal width (cm),0.82
+iris,sepal width (cm),petal length (cm),-0.43
+iris,sepal width (cm),petal width (cm),-0.37
+wine,total_phenols,flavanoids,0.86
+wine,flavanoids,od280/od315_of_diluted_wines,0.79
+wine,total_phenols,od280/od315_of_diluted_wines,0.7
+wine,flavanoids,proanthocyanins,0.65
+wine,alcohol,proline,0.64

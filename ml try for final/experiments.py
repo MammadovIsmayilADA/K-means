@@ -6,7 +6,6 @@ import time
 from multiprocessing import Pool
 from pathlib import Path
 
-import mlflow
 import numpy as np
 import pandas as pd
 from sklearn.datasets import load_iris, load_wine, make_blobs
@@ -18,7 +17,17 @@ from kmeans import (annealed_kmeans, critical_temperature, init_kmeanspp,
                     init_random, lloyd_kmeans, soft_kmeans)
 
 N_SEEDS = 5
-OUT = Path("results"); OUT.mkdir(exist_ok=True)
+HERE = Path(__file__).resolve().parent   # the project folder (where this file and visualize.ipynb live)
+OUT = HERE / "results"                   # not Path("results"): that depends on the folder you run python from
+MLFLOW_SUFFIX = ""      # "_quick" in quick mode, so the demo runs don't mix with the real ones
+
+# mlflow is imported only inside the functions that log to it. On Windows every worker process of Pool
+# re-imports this file, and importing mlflow in each of them costs several seconds for nothing.
+
+# heaviest datasets first: if the slow jobs start last, all other cores sit idle while they finish
+SLOW_FIRST = ["a2", "s3", "s4", "s2", "s1", "a1", "unbalance", "blobs_outliers", "wine", "iris"]
+def slow_first(names):
+    return sorted(names, key=lambda d: SLOW_FIRST.index(d) if d in SLOW_FIRST else len(SLOW_FIRST))
 
 
 def blobs_with_outliers(seed=7, scale=True):
@@ -89,7 +98,7 @@ def run_one(args):
 
 
 def experiment_1():
-    jobs = [(d, s) for d in DATASETS for s in range(N_SEEDS)] #all combinations of datasets and seeds
+    jobs = [(d, s) for d in slow_first(DATASETS) for s in range(N_SEEDS)] #all combinations of datasets and seeds
     rows = []
     with Pool() as pool:                                  # Pool() = use all CPU cores
         for i, chunk in enumerate(pool.imap_unordered(run_one, jobs), 1):
@@ -117,7 +126,8 @@ def experiment_1():
     table1["ARI: k-means++ / Ann."] = [f"{a:.2f} / {b:.2f}" for a, b in zip(aris["Lloyd (k-means++)"], aris["Annealing"])]
     table1.to_csv(OUT / "table1.csv")
 
-    mlflow.set_experiment("exp1_method_comparison") #log the results to MLflow for tracking and visualization
+    import mlflow
+    mlflow.set_experiment("exp1_method_comparison" + MLFLOW_SUFFIX) #log the results to MLflow for tracking and visualization
     for (d, m), g in df.groupby(["dataset", "method"]):
         with mlflow.start_run(run_name=f"{d} | {m}"):# log the parameters and metrics for each dataset-method combination
             mlflow.log_params({"dataset": d, "method": m, "n_seeds": N_SEEDS, "n": len(get_dataset(d)[0])})
@@ -159,7 +169,7 @@ def run_schedule(args):
 
 
 def experiment_2(best_by_dataset):
-    jobs = [(d, a, t, s) for d in SCHED_SETS for a in ALPHAS for t in T0_FACTORS for s in range(SCHED_SEEDS)]
+    jobs = [(d, a, t, s) for d in slow_first(SCHED_SETS) for a in ALPHAS for t in T0_FACTORS for s in range(SCHED_SEEDS)]
     results = []
     with Pool() as pool:
         for i, r in enumerate(pool.imap_unordered(run_schedule, jobs), 1):
@@ -178,7 +188,8 @@ def experiment_2(best_by_dataset):
                 .reset_index())
     table2.to_csv(OUT / "table2.csv", index=False)
 
-    mlflow.set_experiment("exp2_annealing_schedule")
+    import mlflow
+    mlflow.set_experiment("exp2_annealing_schedule" + MLFLOW_SUFFIX)
     for (d, a, t), g in df.groupby(["dataset", "alpha", "T0_over_Tc"]):
         with mlflow.start_run(run_name=f"{d} | alpha={a} | T0={t}Tc"):
             mlflow.log_params({"dataset": d, "alpha": a, "T0_over_Tc": t, "n_seeds": SCHED_SEEDS})
@@ -192,7 +203,21 @@ def experiment_2(best_by_dataset):
 
 
 if __name__ == "__main__":
-    mlflow.set_tracking_uri("sqlite:///mlflow.db")
+    import sys
+    import mlflow
+    if "--quick" in sys.argv:
+        # short version for a live demo (well under a minute): fewer datasets and seeds,
+        # results go to results_quick/ and to separate MLflow experiments, so the real results stay untouched
+        DATASETS = ["s1", "unbalance", "iris", "blobs_outliers"]
+        N_SEEDS = 2
+        SCHED_SETS = ["unbalance"]
+        SCHED_SEEDS = 1
+        OUT = HERE / "results_quick"
+        MLFLOW_SUFFIX = "_quick"
+        print("QUICK MODE: 4 datasets x 2 seeds, results in results_quick/")
+    OUT.mkdir(exist_ok=True)
+    print(f"results will be saved to: {OUT}")
+    mlflow.set_tracking_uri(f"sqlite:///{(HERE / 'mlflow.db').as_posix()}")
     t = time.perf_counter()
     df1, s1 = experiment_1()
     print(f"Experiment 1 done in {time.perf_counter() - t:.0f}s")

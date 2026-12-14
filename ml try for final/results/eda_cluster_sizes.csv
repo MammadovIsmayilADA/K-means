@@ -1,0 +1,12 @@
+dataset,smallest cluster,largest cluster,largest / smallest
+s1,300,350,1.2
+s2,300,350,1.2
+s3,300,350,1.2
+s4,300,350,1.2
+a1,150,150,1.0
+a2,150,150,1.0
+a3,150,150,1.0
+unbalance,100,2000,20.0
+blobs_outliers,237,238,1.0
+iris,50,50,1.0
+wine,48,71,1.5
