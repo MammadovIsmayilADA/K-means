@@ -86,8 +86,8 @@ def soft_kmeans(X, init_centers, T, max_iter=300, tol=1e-10):
         #step 1: soft weights
         D=squared_distances(X , C)
         W=soft_weights(D  , T)
-        entropy_part=(W*np.log(np.clip(W, 1e-300, None))).sum()   # 0*log(0) counts as 0  
-        history.append((W* D).sum() + T * entropy_part)    # this is the objective F = distortion + T * entropy
+        neg_entropy = (W * np.log(np.clip(W, 1e-300, None))).sum()   # sum of w*log(w) = -H, and 0*log(0) counts as 0
+        history.append((W * D).sum() + T * neg_entropy)    # objective F = distortion - T * H, where H is the entropy
 
         #step 2: centers = weighted mean of all points
         mass = W.sum(axis=0)  #total weight of each cluster
